@@ -55,7 +55,8 @@ export default function NotificationsView({
   const [interactionResult, setInteractionResult] = useState<string | null>(null);
   const [interactionLoading, setInteractionLoading] = useState(false);
 
-  const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const API_BASE =
+    process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
 
   // Fetch sandbox data
   const loadSandboxData = async () => {

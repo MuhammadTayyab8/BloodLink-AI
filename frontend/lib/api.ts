@@ -11,7 +11,9 @@ import type {
   ChannelMessage,
 } from "./types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+// Production (Vercel): same domain, Vercel routes /api/* to the backend. Dev: local FastAPI.
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ?? (process.env.NODE_ENV === "production" ? "" : "http://localhost:8000");
 
 let cachedToken: string | null = null;
 let tokenPromise: Promise<string | null> | null = null;
