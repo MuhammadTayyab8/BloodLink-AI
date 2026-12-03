@@ -13,8 +13,12 @@ from mcp.server.fastmcp import FastMCP
 
 from app import services
 from app.database import SessionLocal
-from app.models import BloodRequest
 from app.time_utils import parse_user_datetime
+
+from datetime import datetime
+from sqlalchemy import func
+from app.models import AILog, BloodRequest, Donor, DonorCreate, DonorOutreach, OutreachWave
+
 
 # host="0.0.0.0" turns off localhost-only Host checks (needed behind Cloud Run).
 # The HTTP endpoint is protected by MCP_API_KEY in fast_api_app.py instead.
@@ -119,6 +123,153 @@ def escalate_request(request_id: int, reason: str) -> dict:
         if not request:
             return {"error": "not found"}
         return {"escalated": services.escalate(db, request, reason, "MCP operator")}
+    finally:
+        db.close()
+
+
+def _row(obj) -> dict:
+    """Any SQLAlchemy row -> plain JSON-safe dict (no need to know the fields)."""
+    out = {}
+    for c in obj.__table__.columns:
+        v = getattr(obj, c.name)
+        out[c.name] = v.isoformat() if isinstance(v, datetime) else v
+    return out
+
+
+# ---------------- Donors ----------------
+
+@mcp.tool()
+def create_donor(name: str, blood_group: str, location: str, phone: str,
+                 email: str = "") -> dict:
+    """Register a new donor.
+
+    Args:
+        name: Donor full name.
+        blood_group: O-, O+, A-, A+, B-, B+, AB- or AB+.
+        location: Area in Karachi, e.g. 'Gulshan-e-Iqbal'.
+        phone: WhatsApp number, e.g. 03001234567.
+        email: Optional email.
+    """
+    db = SessionLocal()
+    try:
+        # NOTE: adjust field names to match your DonorCreate model
+        data = DonorCreate(name=name, blood_group=blood_group, location=location,
+                           phone=phone, email=email)
+        donor = Donor(**data.model_dump())
+        db.add(donor)
+        db.commit()
+        db.refresh(donor)
+        return {"status": "success", "donor": _row(donor)}
+    except Exception as e:
+        db.rollback()
+        return {"status": "error", "message": str(e)}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def update_donor(donor_id: int, name: str = "", blood_group: str = "", location: str = "",
+                 phone: str = "", email: str = "") -> dict:
+    """Update a donor. Only the fields you pass are changed."""
+    db = SessionLocal()
+    try:
+        donor = db.query(Donor).get(donor_id)
+        if not donor:
+            return {"status": "error", "message": "donor not found"}
+        changes = {"name": name, "blood_group": blood_group, "location": location,
+                   "phone": phone, "email": email}
+        for field, value in changes.items():
+            if value and hasattr(donor, field):
+                setattr(donor, field, value)
+        db.commit()
+        return {"status": "success", "donor": _row(donor)}
+    except Exception as e:
+        db.rollback()
+        return {"status": "error", "message": str(e)}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def get_donor(donor_id: int) -> dict:
+    """One donor's profile plus how many times we contacted them."""
+    db = SessionLocal()
+    try:
+        donor = db.query(Donor).get(donor_id)
+        if not donor:
+            return {"error": "not found"}
+        contacted = db.query(func.count(DonorOutreach.id)).filter(
+            DonorOutreach.donor_id == donor_id).scalar()
+        return {"donor": _row(donor), "times_contacted": contacted}
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def list_donors(blood_group: str = "", limit: int = 20) -> dict:
+    """List registered donors, optionally filtered by blood group (e.g. 'O-')."""
+    db = SessionLocal()
+    try:
+        q = db.query(Donor)
+        if blood_group:
+            q = q.filter(Donor.blood_group == blood_group)
+        total = q.count()
+        rows = q.order_by(Donor.id.desc()).limit(limit).all()
+        return {"total": total, "donors": [_row(d) for d in rows]}
+    finally:
+        db.close()
+
+
+# ---------------- Requests ----------------
+
+@mcp.tool()
+def list_requests(status: str = "", limit: int = 20) -> list[dict]:
+    """All requests (any status). Optional status filter: Screening, Under Review, Active, Fulfilled..."""
+    db = SessionLocal()
+    try:
+        q = db.query(BloodRequest)
+        if status:
+            q = q.filter(BloodRequest.status == status)
+        return [_row(r) for r in q.order_by(BloodRequest.created_at.desc()).limit(limit).all()]
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def list_waves(request_id: int) -> list[dict]:
+    """Every outreach wave sent for a request, with the donors contacted in each."""
+    db = SessionLocal()
+    try:
+        waves = db.query(OutreachWave).filter(OutreachWave.request_id == request_id).all()
+        return [_row(w) for w in waves]
+    finally:
+        db.close()
+
+
+# ---------------- Monitoring ----------------
+
+@mcp.tool()
+def dashboard_stats() -> dict:
+    """Quick overview: requests per status and total donors."""
+    db = SessionLocal()
+    try:
+        by_status = dict(db.query(BloodRequest.status, func.count(BloodRequest.id))
+                         .group_by(BloodRequest.status).all())
+        return {
+            "requests_by_status": by_status,
+            "total_requests": sum(by_status.values()),
+            "total_donors": db.query(func.count(Donor.id)).scalar(),
+        }
+    finally:
+        db.close()
+
+
+@mcp.tool()
+def recent_ai_activity(limit: int = 15) -> list[dict]:
+    """Latest AI decisions/audit log entries (what the agent did and why)."""
+    db = SessionLocal()
+    try:
+        return [_row(r) for r in db.query(AILog).order_by(AILog.id.desc()).limit(limit).all()]
     finally:
         db.close()
 
