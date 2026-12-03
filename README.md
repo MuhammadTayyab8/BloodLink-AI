@@ -5,7 +5,9 @@ A family in Karachi needs 2 bottles of O- by tonight. Today they post in WhatsAp
 work: they check the request is real, decide which nearby donors to contact and when, read donors' replies in Roman Urdu,
 and keep the family updated with exact dates and times until the blood is secured.
 
-Built for **DevFest Pakistan 2026 Buildathon (GDG Live Pakistan)** with **Gemini + Google ADK**, deployable to **Cloud Run**.
+Built for **DevFest Pakistan 2026 Buildathon (GDG Live Pakistan)** with **Gemini + Google ADK**.
+
+**🔴 Live demo:** https://bloodlink-ai-nu.vercel.app (Next.js + FastAPI on Vercel, Postgres on Neon)
 
 ![Dashboard](image-2.png)
 
@@ -110,7 +112,11 @@ Every option is listed in [`backend/.env.example`](backend/.env.example). The ma
 | `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` | Fallback chain, used in this order. `*_MODELS` takes a comma-separated list of models. |
 | `LLM_PROVIDERS` | Optional JSON array `[{model, api_key, base_url, vision}]` for full control (any OpenAI-compatible server). |
 | `NOTIFY_CHANNELS` | `email`, `whatsapp` or `email,whatsapp`. Can also be changed later in the Settings page. |
+| `DATABASE_URL` | SQLite locally (default). Postgres in production, e.g. Neon: `postgresql://...?sslmode=require`. `POSTGRES_URL` is also accepted. |
 | `BASE_API_URL` | Public backend URL. Used in email links and for the WhatsApp webhook. |
+| `FRONTEND_URL` | Public frontend URL. Used for the family's live tracking link in emails. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Operator login for the dashboard. |
+| `SESSION_SECRET` | Frontend only. Signs the dashboard session cookie. |
 | `LINK_SIGNING_SECRET` | Long random string. Signs accept/decline links. |
 | `MCP_API_KEY` | Bearer token for the HTTP MCP endpoint (leave empty to disable it). |
 | `DISABLE_MONITOR` | `1` to turn off the built-in loop and call `POST /api/monitor/tick` from Cloud Scheduler instead. |
@@ -151,7 +157,31 @@ Email still goes out if that channel is on.
 
 ---
 
-## 6. Deploy to Google Cloud Run
+## 6. Deploy
+
+### Option A: Vercel + Neon (used for the live demo)
+
+The repo root has a `vercel.json` that deploys both apps as **one Vercel project on one domain**:
+
+| Path | Goes to |
+| --- | --- |
+| `/api/auth/login`, `/api/auth/logout`, `/api/auth/session` | Next.js (session cookie routes) |
+| `/api/*`, `/mcp/*`, `/health` | FastAPI (`backend/main.py`) |
+| everything else | Next.js |
+
+1. Import the GitHub repo in Vercel and keep Root Directory as `./`. Vercel detects both services from `vercel.json`.
+2. **Storage → Create Database → Neon (Free)** and connect it to the project. This sets `DATABASE_URL`.
+3. Add environment variables: `GEMINI_API_KEY` (and `GROQ_API_KEY` as backup), `ADMIN_EMAIL`, `ADMIN_PASSWORD`,
+   `LINK_SIGNING_SECRET`, `SESSION_SECRET`, `DISABLE_MONITOR=1`, plus SMTP / WhatsApp keys if used.
+   Do **not** set `NEXT_PUBLIC_API_URL`: the browser calls the same domain, and the Next.js server reaches FastAPI
+   through the `BACKEND_URL` service binding that Vercel injects.
+4. Deploy, then set `BASE_API_URL` and `FRONTEND_URL` to the Vercel domain and **Redeploy**.
+5. Check `https://<domain>/health`.
+
+Vercel runs the backend as serverless functions, so the background monitor loop does not run there. Trigger follow-ups
+with `POST /api/monitor/tick` (admin token) from any external cron, or use Option B for an always-on backend.
+
+### Option B: Google Cloud Run
 
 ```bash
 cd backend
@@ -183,6 +213,7 @@ Requests created over MCP go through the same Screening Agent and safety rules.
 
 ## 8. Known limits
 
-- The operator dashboard and its API have **no login yet**. Put them behind authentication (e.g. Cloud Run IAP) before real use.
+- Operator login is a single admin account (`ADMIN_EMAIL` / `ADMIN_PASSWORD`). Real use needs per-hospital accounts and roles.
+- On Vercel (serverless) the 60-second monitor loop does not run by itself. Call `/api/monitor/tick` from a cron, or use Cloud Run.
 - The WhatsApp test number only reaches verified numbers. Going live needs Meta business verification.
 - Donor locations use approximate Karachi area centroids, not exact addresses.
