@@ -7,6 +7,7 @@ Two ways to use it:
   * Deployed: it is mounted inside the FastAPI app at  <BASE_API_URL>/mcp  (streamable HTTP)
   * Local:    uv run python -m app.mcp_server            (stdio)
 """
+import re
 from typing import Optional
 
 from mcp.server.fastmcp import FastMCP
@@ -23,6 +24,13 @@ from app.models import AILog, BloodRequest, Donor, DonorCreate, DonorOutreach, O
 # host="0.0.0.0" turns off localhost-only Host checks (needed behind Cloud Run).
 # The HTTP endpoint is protected by MCP_API_KEY in fast_api_app.py instead.
 mcp = FastMCP("bloodlink-ai", host="0.0.0.0", stateless_http=True, streamable_http_path="/")
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _valid_email(email: str) -> bool:
+    return bool(email and _EMAIL_RE.match(email.strip()))
 
 
 @mcp.tool()
@@ -139,22 +147,24 @@ def _row(obj) -> dict:
 # ---------------- Donors ----------------
 
 @mcp.tool()
-def create_donor(name: str, blood_group: str, location: str, phone: str,
-                 email: str = "") -> dict:
-    """Register a new donor.
+def create_donor(name: str, blood_group: str, location: str, phone: str, email: str) -> dict:
+    """Register a new donor. All fields are required.
 
     Args:
         name: Donor full name.
         blood_group: O-, O+, A-, A+, B-, B+, AB- or AB+.
         location: Area in Karachi, e.g. 'Gulshan-e-Iqbal'.
         phone: WhatsApp number, e.g. 03001234567.
-        email: Optional email.
+        email: Donor email (required), e.g. ali@example.com.
     """
+    if not _valid_email(email):
+        return {"status": "error", "message": "A valid email is required."}
+
     db = SessionLocal()
     try:
         # NOTE: adjust field names to match your DonorCreate model
         data = DonorCreate(name=name, blood_group=blood_group, location=location,
-                           phone=phone, email=email)
+                           phone=phone, email=email.strip())
         donor = Donor(**data.model_dump())
         db.add(donor)
         db.commit()
@@ -168,16 +178,28 @@ def create_donor(name: str, blood_group: str, location: str, phone: str,
 
 
 @mcp.tool()
-def update_donor(donor_id: int, name: str = "", blood_group: str = "", location: str = "",
-                 phone: str = "", email: str = "") -> dict:
-    """Update a donor. Only the fields you pass are changed."""
+def update_donor(donor_id: int, email: str, name: str = "", blood_group: str = "",
+                 location: str = "", phone: str = "") -> dict:
+    """Update a donor. Email is required; other fields are changed only if passed.
+
+    Args:
+        donor_id: The donor to update.
+        email: Donor email (required), e.g. ali@example.com.
+        name: New name (optional).
+        blood_group: New blood group (optional).
+        location: New area (optional).
+        phone: New WhatsApp number (optional).
+    """
+    if not _valid_email(email):
+        return {"status": "error", "message": "A valid email is required."}
+
     db = SessionLocal()
     try:
         donor = db.query(Donor).get(donor_id)
         if not donor:
             return {"status": "error", "message": "donor not found"}
         changes = {"name": name, "blood_group": blood_group, "location": location,
-                   "phone": phone, "email": email}
+                   "phone": phone, "email": email.strip()}
         for field, value in changes.items():
             if value and hasattr(donor, field):
                 setattr(donor, field, value)
