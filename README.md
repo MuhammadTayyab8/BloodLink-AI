@@ -43,8 +43,6 @@ which model made each decision.
    donor replies (WhatsApp text, buttons, email links, reply page) ──► Donor Reply Agent
 ```
 
-![Agents](image.png)
-
 ---
 
 ## 2. Project layout
@@ -118,7 +116,6 @@ Every option is listed in [`backend/.env.example`](backend/.env.example). The ma
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Operator login for the dashboard. |
 | `SESSION_SECRET` | Frontend only. Signs the dashboard session cookie. |
 | `LINK_SIGNING_SECRET` | Long random string. Signs accept/decline links. |
-| `MCP_API_KEY` | Bearer token for the HTTP MCP endpoint (leave empty to disable it). |
 | `DISABLE_MONITOR` | `1` to turn off the built-in loop and call `POST /api/monitor/tick` from Cloud Scheduler instead. |
 
 ---
@@ -205,15 +202,6 @@ Hospital staff can let their own AI assistant (Claude Desktop, Gemini CLI, etc.)
 `search_donors`, `list_active_requests`, `get_request`, `create_blood_request`, `send_outreach_wave` and `escalate_request`.
 
 - **Local (stdio):** `uv run python -m app.mcp_server` (run from `backend/`).
-- **Remote (HTTP):** `https://<backend>/mcp/` with header `Authorization: Bearer <MCP_API_KEY>`.
+- **Remote (HTTP):** `https://<backend>/mcp/`. The endpoint uses OAuth; sign in with the configured BloodLink admin account when the MCP client opens the authorization page. No API key needs to be pasted into the URL.
 
 Requests created over MCP go through the same Screening Agent and safety rules.
-
----
-
-## 8. Known limits
-
-- Operator login is a single admin account (`ADMIN_EMAIL` / `ADMIN_PASSWORD`). Real use needs per-hospital accounts and roles.
-- On Vercel (serverless) the 60-second monitor loop does not run by itself. Call `/api/monitor/tick` from a cron, or use Cloud Run.
-- The WhatsApp test number only reaches verified numbers. Going live needs Meta business verification.
-- Donor locations use approximate Karachi area centroids, not exact addresses.

@@ -33,6 +33,10 @@ from app.models import (
 )
 from app.scheduler import run_monitor_tick, start_monitor, stop_monitor
 from app.time_utils import format_pkt, parse_user_datetime, to_pkt, utcnow
+import hmac
+from urllib.parse import parse_qs
+
+
 
 mcp_http_app = mcp.streamable_http_app()
 
@@ -614,16 +618,30 @@ def health():
 
 
 class _McpAuth:
-    """Only clients sending `Authorization: Bearer <MCP_API_KEY>` may use the MCP endpoint."""
+    """Allows MCP access with either:
+       - Header:       Authorization: Bearer <MCP_API_KEY>
+       - Query param:  /mcp/?key=<MCP_API_KEY>
+    """
 
     def __init__(self, inner):
         self.inner = inner
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
-            auth = dict(scope.get("headers") or {}).get(b"authorization", b"").decode()
-            if not config.MCP_API_KEY or auth != f"Bearer {config.MCP_API_KEY}":
-                await JSONResponse({"error": "MCP disabled or wrong API key"}, status_code=401)(scope, receive, send)
+            headers = dict(scope.get("headers") or {})
+            auth = headers.get(b"authorization", b"").decode()
+            qs = parse_qs(scope.get("query_string", b"").decode())
+            key_param = (qs.get("key") or qs.get("api_key") or [""])[0]
+
+            expected = config.MCP_API_KEY or ""
+            ok = bool(expected) and (
+                hmac.compare_digest(auth, f"Bearer {expected}")
+                or hmac.compare_digest(key_param, expected)
+            )
+            if not ok:
+                await JSONResponse(
+                    {"error": "MCP disabled or wrong API key"}, status_code=401
+                )(scope, receive, send)
                 return
         await self.inner(scope, receive, send)
 
