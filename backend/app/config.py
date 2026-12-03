@@ -83,7 +83,7 @@ def _providers_from_keys() -> list[dict]:
     providers = []
     gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     if gemini_key:
-        for m in _list("GEMINI_MODELS", "gemini-4-hydrogen,gemini-4-neon,gemini-3.5-flash-lite"):
+        for m in _list("GEMINI_MODELS", "gemini-3.5-flash-lite,gemini-4-hydrogen,gemini-4-neon"):
             providers.append({"model": f"gemini/{m}", "api_key": gemini_key, "vision": True})
     if os.getenv("GROQ_API_KEY"):
         for m in _list("GROQ_MODELS", "llama-3.3-70b-versatile"):
