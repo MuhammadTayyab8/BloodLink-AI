@@ -17,7 +17,9 @@ def _list(name: str, default: str) -> list[str]:
 # --- URLs ------------------------------------------------------------------
 BASE_API_URL = os.getenv("BASE_API_URL", "http://localhost:8000").rstrip("/")   # public backend URL
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")   # public frontend URL
-DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./blood_donation.db")
+DATABASE_URL = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "sqlite:///./blood_donation.db").strip()
+if DATABASE_URL.startswith("postgres://"):   # Neon/Vercel style; SQLAlchemy needs "postgresql://"
+    DATABASE_URL = "postgresql://" + DATABASE_URL[len("postgres://"):]
 
 # Signs the links inside emails so nobody can answer on a donor's behalf.
 LINK_SIGNING_SECRET = os.getenv("LINK_SIGNING_SECRET", "")
